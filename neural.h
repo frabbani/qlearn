@@ -5,7 +5,7 @@ extern "C" {
 #endif
 
 #define NN_MAX_NEURONS 128
-#define NN_MAX_HIDDEN_LAYERS 8
+#define NN_MAX_HIDDEN_LAYERS 16
 
 typedef enum NN_layer_type_e { NN_first, NN_hidden, NN_output } NN_layer_type_t;
 typedef enum {

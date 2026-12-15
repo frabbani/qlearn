@@ -36,7 +36,7 @@ typedef void (*RL_set_input_cb)(RL_agent_state_t, double*);
 typedef void (*RL_act_cb)(RL_agent_state_t, int);
 typedef double (*RL_reward_cb)(RL_agent_state_t);
 
-RL_agent_t RL_init(RL_type_t type /* RL type SARSA or Q-LEARN*/,
+RL_agent_t RL_init(RL_type_t type /* RL type SARSA, Expected SARSA or Q-LEARN*/,
                    double alpha /*Bellman learning rate (0 to 1)*/,
                    double epsilon /*greedy exploration rate*/,
                    double gamma /*discount factor (0 to 1)*/,

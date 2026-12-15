@@ -36,11 +36,11 @@
 //   }
 // }
 
-double func(double x) { return x * x * x; }
+double func(double x) { return cos(4.0f * x * 3.14159265358979323846); }
 
 void testNN() {
 #undef EPOCHS
-#define EPOCHS 500000
+#define EPOCHS 100000
 
   struct NN_neural_network_s* nn = malloc(sizeof(struct NN_neural_network_s));
   struct NN_neural_workzone_s* nz = malloc(sizeof(struct NN_neural_workzone_s));
@@ -49,7 +49,7 @@ void testNN() {
   info.learning_rate = 0.03;
   info.l2_decay = 0.00;
   info.activation = NN_relu;
-  info.hidden_layers_size = 1;
+  info.hidden_layers_size = 2;
   info.input_size = 1;
   info.output_size = 1;
   for (int i = 0; i < info.hidden_layers_size; i++) info.neurons_per[i] = 25;

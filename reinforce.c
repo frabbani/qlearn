@@ -11,7 +11,8 @@
 
 typedef struct RL_ctx_s {
   RL_type_t type;
-  NN_neural_network_t* nn;
+  struct NN_neural_network_s* nn;
+  struct NN_neural_workzone_s* nz[2];
   double* qs[2];
   int qcount;
   RL_act_cb act;
@@ -33,11 +34,12 @@ RL_agent_t RL_init(RL_type_t type, double alpha, double epsilon, double gamma,
                    RL_reward_cb reward, RL_act_cb act, void* agent_info) {
   RL_ctx_t* ctx = malloc(sizeof(RL_ctx_t));
 
-  ctx->nn = malloc(sizeof(NN_neural_network_t));
-  NN_info_t info;
-  memcpy(&info, nn_info, sizeof(NN_info_t));
-  info.input_size += 2;  // action
-  NN_init_neural_network(ctx->nn, &info);
+  ctx->nn = malloc(sizeof(struct NN_neural_network_s));
+  ctx->nz[0] = malloc(sizeof(struct NN_neural_workzone_s));
+  ctx->nz[1] = malloc(sizeof(struct NN_neural_workzone_s));
+  NN_init_neural_network(ctx->nn, nn_info);
+  NN_init_neural_network_workzone(ctx->nz[0], ctx->nn);
+  NN_init_neural_network_workzone(ctx->nz[1], ctx->nn);
 
   ctx->type = type;
   ctx->alpha = alpha;
@@ -45,8 +47,8 @@ RL_agent_t RL_init(RL_type_t type, double alpha, double epsilon, double gamma,
   ctx->gamma = gamma;
 
   ctx->qcount = ctx->nn->info.output_size;
-  ctx->qs[0] = malloc(sizeof(double) * ctx->qcount);
-  ctx->qs[1] = malloc(sizeof(double) * ctx->qcount);
+  ctx->qs[0] = ctx->nz[0]->prediction;
+  ctx->qs[1] = ctx->nz[1]->prediction;
 
   ctx->act = act;
   ctx->set = set;
@@ -54,9 +56,7 @@ RL_agent_t RL_init(RL_type_t type, double alpha, double epsilon, double gamma,
   ctx->agent = agent_info;
 
   ctx->action = (RL_action_t){0, RL_true};
-  ctx->nn->input[0] = (double)ctx->action.exploratory;
-  ctx->nn->input[1] = (double)ctx->action.taken;
-  ctx->set(ctx->agent, &ctx->nn->input[2]);
+  ctx->set(ctx->agent, ctx->nz[CURR_QS]->input);
   ctx->inited = RL_true;
   return ctx;
 }
@@ -126,59 +126,51 @@ static RL_action_t e_greedy(const double* qs, int qcount, double epsilon) {
   return action;
 }
 
-void RL_step(RL_agent_t agent) {
-  RL_ctx_t* ctx = agent;
-  NN_neural_network_t* nn = ctx->nn;
-  if (!ctx->inited) return;
+static void step_qlearn(RL_ctx_t* ctx) {
+  struct NN_neural_network_s* nn = ctx->nn;
+  struct NN_neural_workzone_s* nz_curr = ctx->nz[CURR_QS];
+  struct NN_neural_workzone_s* nz_next = ctx->nz[NEXT_QS];
 
-  ctx->nn->input[0] = (double)ctx->action.exploratory;
-  ctx->nn->input[1] = (double)ctx->action.taken;
-  ctx->set(ctx->agent, &nn->input[2]);
+  // Observe current state s
+  ctx->set(ctx->agent, nz_curr->input);
+  NN_forward_propagate(nn, nz_curr);
 
-  NN_forward_propagate(nn);
-  for (int i = 0; i < ctx->qcount; i++) {
-    ctx->qs[CURR_QS][i] = nn->output_layer.neurons[i].value;
-  }
-  RL_action_t last_action = ctx->action;
+  // Select action based on observation (using epsilon-greedy policy)
   ctx->action = e_greedy(ctx->qs[CURR_QS], ctx->qcount, ctx->epsilon);
 
+  // Execute selected action and observe reward
   ctx->act(ctx->agent, ctx->action.taken);
   double reward = ctx->reward(ctx->agent);
 
-  nn->input[0] = (double)ctx->action.exploratory;
-  nn->input[1] = (double)ctx->action.taken;
-  ctx->set(ctx->agent, &nn->input[2]);
+  // Observe resulting state s'
+  ctx->set(ctx->agent, nz_next->input);
+  NN_forward_propagate(nn, nz_next);
 
-  NN_forward_propagate(nn);
+  // Current prediction is our target + Bellman update
   for (int i = 0; i < ctx->qcount; i++) {
-    ctx->qs[NEXT_QS][i] = nn->output_layer.neurons[i].value;
+    nz_curr->target[i] = ctx->qs[CURR_QS][i];
   }
 
-  double target = 0.0;
-  for (int i = 0; i < ctx->qcount; i++) nn->target[i] = ctx->qs[CURR_QS][i];
+  int best = q_max(ctx->qs[NEXT_QS], ctx->qcount);  // Bellman
+  nz_curr->target[ctx->action.taken] =
+      reward + ctx->gamma * ctx->qs[NEXT_QS][best];
 
-  //   if (RL_sarsa == ctx->type) {
-  //     target =
-  //         reward + ctx->gamma * ctx->qs[NEXT_QS][ctx->action.taken];  //
-  //         SARSA
-  //     nn->target[ctx->action.taken] +=
-  //         ctx->alpha * (target - ctx->qs[CURR_QS][ctx->action.taken]);
-  //   }
-  if (RL_qlearn == ctx->type) {
-    int best = q_max(ctx->qs[NEXT_QS], ctx->qcount);
-    target = reward + ctx->gamma * ctx->qs[NEXT_QS][best];  // Q-Learning
-    nn->target[ctx->action.taken] +=
-        ctx->alpha * (target - ctx->qs[CURR_QS][ctx->action.taken]);
+  NN_backward_propagate(nn, nz_curr);
+}
+
+void RL_step(RL_agent_t agent) {
+  RL_ctx_t* ctx = agent;
+  if (!ctx->inited) return;
+  if (ctx->type == RL_qlearn) {
+    step_qlearn(ctx);
   }
-  NN_backward_propagate(nn);
 }
 
 void RL_term(RL_agent_t* agent_ptr) {
   RL_ctx_t* ctx = *agent_ptr;
   if (ctx->nn) free(ctx->nn);
-
-  if (ctx->qs[0]) free(ctx->qs[0]);
-  if (ctx->qs[1]) free(ctx->qs[1]);
+  free(ctx->nz[0]);
+  free(ctx->nz[1]);
 
   free(*agent_ptr);
   *agent_ptr = RL_nullptr;
