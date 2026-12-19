@@ -85,7 +85,11 @@ struct NN_neural_workzone_s {
 
 void NN_seed_random(unsigned long seed);
 double NN_random(double scale,
-                 double offset);  // closed range [offset, offset + scale]
+                 double offset);  // open range [offset, offset + scale)
+
+double NN_random_closed(
+    double scale,
+    double offset);  // closed range [offset, offset + scale]
 
 void NN_init_neural_network(struct NN_neural_network_s* nn,
                             const NN_info_t* params);

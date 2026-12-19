@@ -29,6 +29,14 @@ double NN_random(double scale, double offset) {
     mt_rand = seedRand(123);
     mt_inited = 1;
   }
+  return genRand(&mt_rand) * scale + offset;
+}
+
+double NN_random_closed(double scale, double offset) {
+  if (!mt_inited) {
+    mt_rand = seedRand(123);
+    mt_inited = 1;
+  }
   return genRandClosed(&mt_rand) * scale + offset;
 }
 
